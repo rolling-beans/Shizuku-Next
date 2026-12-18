@@ -30,10 +30,24 @@ jobs:
           yes | "$sdk/sdkmanager" --licenses > /dev/null || true
           image='system-images;android-37.0;default;x86_64'
           "$sdk/sdkmanager" 'platforms;android-36' 'build-tools;37.0.0' 'ndk;29.0.14206865' 'cmake;3.31.6' emulator "$image"
-          echo no | "$sdk/avdmanager" create avd --force --name sweep --package "$image"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd --force --name sweep --package "$image" --path "$ANDROID_AVD_HOME/sweep.avd"
+          test -f "$ANDROID_AVD_HOME/sweep.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/sweep.avd\ntarget=android-37\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/sweep.ini"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx sweep
       - name: Build synthetic client
         run: bash ci/stock-sweep/build.sh
+      - uses: actions/cache/restore@v4
+        id: apks
+        with:
+          key: stock-apks-207ca84-v1
+          path: |
+            out/before.apk
+            out/after.apk
       - name: Build both versions of the upstream server
+        if: steps.apks.outputs.cache-hit != 'true'
         run: |
           fix=207ca8440458cb6d567c91d8ebf51ba40a279583
           target=server/src/main/java/rikka/shizuku/server/ShizukuService.java
@@ -48,11 +62,19 @@ jobs:
             cp manager/build/outputs/apk/debug/*.apk "out/$variant.apk"
             "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "out/$variant.apk"
           done
+      - name: Save tested inputs for subsequent runs
+        if: steps.apks.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: stock-apks-207ca84-v1
+          path: |
+            out/before.apk
+            out/after.apk
       - name: Run stock sweep on API 37
         timeout-minutes: 8
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          "$ANDROID_HOME/emulator/emulator" -avd sweep -port 5554 -no-window -no-snapshot -wipe-data -no-audio -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 3072 >out/emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd sweep -port 5554 -no-window -no-snapshot -wipe-data -no-audio -no-boot-anim -gpu swiftshader -cores 2 -memory 3072 >out/emulator.log 2>&1 &
           emu=$!
           trap 'tail -30 out/emulator.log; adb -s emulator-5554 emu kill || true' EXIT
           for i in {1..120}; do
@@ -60,6 +82,8 @@ jobs:
             if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]]; then break; fi
             sleep 2
           done
+          adb -s emulator-5554 shell getprop ro.build.version.sdk
+          adb -s emulator-5554 shell getprop ro.kernel.qemu
           python3 -u ci/stock-sweep/probe.py || {
             adb -s emulator-5554 logcat -d -t 800 | grep -Ei 'Shizuku|org.example.sweep|SweepFixture|AndroidRuntime|hiddenapi' | tail -100
             exit 1
