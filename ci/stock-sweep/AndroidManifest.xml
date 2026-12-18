@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.sweep">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36" />
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23"/>
+    <application android:allowBackup="false" android:label="Sweep fixture">
+        <activity android:name=".Main" android:exported="true"/>
+        <activity android:name=".Secondary" android:exported="true" android:process=":other"/>
+        <provider android:name=".Receiver" android:authorities="org.example.sweep.shizuku"
+            android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+    </application>
+</manifest>
