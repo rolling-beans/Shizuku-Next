@@ -38,7 +38,7 @@ def cold():
 
 def sweep(label, apk, expect_gate, expect_delivery):
     before = pid()
-    adb("logcat", "-c")
+    adb("logcat", "-b", "events", "-b", "main", "-c")
     line = "CLASSPATH=/data/local/tmp/" + apk + ".apk:/data/local/tmp/client.apk"
     result = sh(line, "app_process", "/system/bin", "org.example.sweep.Sweep")
     time.sleep(1)
@@ -55,6 +55,9 @@ def sweep(label, apk, expect_gate, expect_delivery):
     assert bool(after) == expect_delivery
     if before:
         assert before == after
+    else:
+        provider_starts = [s for s in starts if ",content provider," in s and "sweep.Receiver" in s]
+        assert bool(provider_starts) == expect_delivery, starts
 
 
 assert sh("getprop", "ro.kernel.qemu") == "1"
