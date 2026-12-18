@@ -1,0 +1,45 @@
+name: Lazy Binder check
+on:
+  push:
+    branches:
+      - experiment/lazy-binder-14.0.46
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lazy-binder-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Install Android build dependencies
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" 'platforms;android-36' 'build-tools;37.0.0' 'ndk;29.0.14206865' 'cmake;3.31.6'
+      - name: Verify default configuration
+        run: ./gradlew :server:testDebugUnitTest --stacktrace
+      - name: Exercise opt-in with sample packages and build the manager
+        run: |
+          ./gradlew -PlazyBinderPackages=org.example.one,org.example.two \
+            :server:testDebugUnitTest :manager:assembleDebug --stacktrace
+          grep -F 'org.example.one,org.example.two' server/build/generated/source/buildConfig/debug/moe/shizuku/server/BuildConfig.java
+      - name: Check debug APK signature
+        run: |
+          apk=$(find manager/build/outputs/apk/debug -name '*.apk' -print -quit)
+          test -n "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"

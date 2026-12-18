@@ -913,13 +913,27 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
     }
 
     static boolean sendBinderToUserApp(Binder binder, String packageName, int userId) {
+        return sendBinderToUserApp(binder, packageName, userId, -1, -1);
+    }
+
+    static boolean sendBinderToUserApp(Binder binder, String packageName, int userId, int uid, int pid) {
+        if (LazyBinder.POLICY.selects(packageName, userId)) {
+            return LazyBinder.deliver(binder, packageName, uid, pid);
+        }
+        allowClient(packageName, userId);
+        return callProvider(binder, packageName, userId);
+    }
+
+    static void allowClient(String packageName, int userId) {
         try {
             DeviceIdleControllerApis.addPowerSaveTempWhitelistApp(packageName, 30 * 1000, userId,
                     316/* PowerExemptionManager#REASON_SHELL */, "shell");
         } catch (Throwable tr) {
             LOGGER.e(tr, "Failed to add %d:%s to power save temp whitelist", userId, packageName);
         }
+    }
 
+    static boolean callProvider(Binder binder, String packageName, int userId) {
         String name = packageName + ".shizuku";
         IContentProvider provider = null;
 
