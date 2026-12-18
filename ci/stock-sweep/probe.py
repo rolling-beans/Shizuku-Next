@@ -30,6 +30,10 @@ def start(component="Main", exit_after=False):
 
 
 def cold():
+    # Clear any preceding case before launching the client again. Verify it exits
+    # itself from a fresh activity and is not stopped at measurement time.
+    if pid() or pid(":other"):
+        sh("am", "force-stop", pkg)
     start(exit_after=True)
     assert not pid() and not pid(":other"), "fixture was still running"
     user = next(s for s in sh("dumpsys", "package", pkg).splitlines() if "User 0: ceData" in s)
@@ -82,3 +86,38 @@ start("Secondary")
 assert pid(":other") and not pid()
 sweep("207ca84/secondary-only", "after", "true", True)
 print("A/B complete. Secondary-only is a measured limitation.", flush=True)
+
+# End-to-end observer test in the same disposable emulator. Reset only the fixture.
+cold()
+manager = "moe.shizuku.privileged.api"
+print(adb("install", "--no-incremental", "-t", "out/after.apk"))
+apk_path = sh("pm", "path", manager).splitlines()[0].removeprefix("package:")
+assert apk_path.startswith("/data/app/") and apk_path.endswith("/base.apk")
+starter = apk_path.rsplit("/", 1)[0] + "/lib/x86_64/libshizuku.so"
+adb("logcat", "-b", "events", "-b", "main", "-c")
+print(sh(starter, "--apk=" + apk_path))
+for attempt in range(30):
+    lines = adb("logcat", "-d", "-b", "main")
+    if "handed the binder to the clients" in lines:
+        break
+    time.sleep(1)
+else:
+    raise AssertionError("stock startup sweep did not finish")
+time.sleep(2)
+server = sh("pidof", "shizuku_server")
+assert server and not pid(), "client was started during server startup"
+assert pkg not in adb("logcat", "-d", "-b", "events", "-s", "am_proc_start:I")
+print("Full stock sweep finished without a fixture start. Server PID", server)
+start()
+for attempt in range(15):
+    if "received live binder" in adb("logcat", "-d", "-s", "SweepFixture:I"):
+        break
+    time.sleep(1)
+else:
+    raise AssertionError("no binder after natural launch")
+starts = [s for s in adb("logcat", "-d", "-b", "events", "-s", "am_proc_start:I").splitlines()
+          if pkg in s]
+print("Normal launch", starts)
+assert starts and "activity" in starts[0] and "content provider" not in starts[0]
+assert pid() and sh("pidof", "shizuku_server") == server
+print("Observer delivery after activity launch confirmed.")
