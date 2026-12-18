@@ -4,17 +4,28 @@ plugins {
     id "dev.rikka.tools.refine"
 }
 
+// The generated constant is public in an APK. Keep the experiment opt-in and
+// reject malformed values before interpolating them into Java source.
+def lazyPackages = providers.gradleProperty("lazyBinderPackages").getOrElse("")
+if (lazyPackages && !lazyPackages.split(",", -1).every {
+    it ==~ /[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+/
+}) {
+    throw new GradleException("Expected -PlazyBinderPackages=org.example.one,org.example.two")
+}
+
 android {
     namespace = "moe.shizuku.server"
     buildFeatures {
         buildConfig = true
     }
     defaultConfig {
+        buildConfigField "String", "LAZY_BINDER_PACKAGES", "\"${lazyPackages}\""
         buildConfigField "String", "MANAGER_APPLICATION_ID", "\"${project(':manager').android.defaultConfig.applicationId}\""
     }
 }
 
 dependencies {
+    testImplementation "junit:junit:4.13.2"
     implementation "androidx.annotation:annotation:1.3.0"
     implementation "com.google.code.gson:gson:2.13.1"
     api "dev.rikka.rikkax.parcelablelist:parcelablelist:2.0.1"

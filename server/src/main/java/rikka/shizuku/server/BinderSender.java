@@ -39,6 +39,15 @@ public class BinderSender {
         private static final List<Integer> PID_LIST = new ArrayList<>();
 
         @Override
+        public void onProcessStarted(int pid, int processUid, int packageUid,
+                                     String packageName, String processName) {
+            if (processUid == packageUid && processUid >= 10000 && processUid < 20000
+                    && pid > 0 && LazyBinder.POLICY.selects(packageName, 0)) {
+                LazyBinder.started(sShizukuService, packageName, processUid, pid);
+            }
+        }
+
+        @Override
         public void onForegroundActivitiesChanged(int pid, int uid, boolean foregroundActivities) throws RemoteException {
             LOGGER.d("onForegroundActivitiesChanged: pid=%d, uid=%d, foregroundActivities=%s", pid, uid, foregroundActivities ? "true" : "false");
 
@@ -54,6 +63,7 @@ public class BinderSender {
 
         @Override
         public void onProcessDied(int pid, int uid) {
+            LazyBinder.POLICY.died(uid, pid);
             LOGGER.d("onProcessDied: pid=%d, uid=%d", pid, uid);
 
             synchronized (PID_LIST) {
@@ -164,7 +174,7 @@ public class BinderSender {
                     return;
                 }
             } else if (ArraysKt.contains(pi.requestedPermissions, PERMISSION)) {
-                ShizukuService.sendBinderToUserApp(sShizukuService, packageName, userId);
+                ShizukuService.sendBinderToUserApp(sShizukuService, packageName, userId, uid, pid);
                 return;
             }
         }
